@@ -245,11 +245,17 @@
             <p id="puzzle-board-status" class="text-xs sm:text-sm font-semibold text-slate-500">0 of 24 pieces unlocked &bull; 0 placed</p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
+            <button id="btn-scramble-puzzle" type="button" class="btn-bounce text-xs sm:text-sm font-bold px-3.5 py-2 rounded-xl border bg-purple-600 text-white border-purple-700 hover:bg-purple-700 shadow-sm">
+              🔀 Scramble &amp; Play
+            </button>
             <button id="btn-set-active-puzzle" type="button" class="btn-bounce text-xs sm:text-sm font-bold px-3.5 py-2 rounded-xl border bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100">
               ⭐ Unlock This Next
             </button>
             <button id="btn-peek-image" type="button" class="btn-bounce text-xs sm:text-sm font-bold px-3.5 py-2 rounded-xl border bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100">
               👁️ Peek Picture
+            </button>
+            <button id="btn-toggle-numbers" type="button" class="btn-bounce text-xs sm:text-sm font-bold px-3.5 py-2 rounded-xl border bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100">
+              🔢 Show Hints
             </button>
             <button id="btn-auto-place" type="button" class="btn-bounce text-xs sm:text-sm font-bold px-3.5 py-2 rounded-xl border bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100">
               ✨ Auto-Place Unlocked
@@ -276,7 +282,8 @@
               <span class="text-sm font-extrabold text-slate-800">Unlocked Pieces Tray</span>
               <span id="tray-count" class="text-xs font-bold bg-white px-2.5 py-1 rounded-full border border-slate-200 text-slate-600">0 ready</span>
             </div>
-            <p class="text-xs text-slate-500 mb-3">Tap a piece below, then tap its matching spot on the board (or drag &amp; drop)!</p>
+            <p class="text-xs text-slate-500 mb-2">Tap a piece below, then tap its matching spot on the board (or drag &amp; drop)!</p>
+            <div id="puzzle-feedback" class="hidden text-xs font-bold px-3 py-1.5 rounded-xl mb-2.5 text-center"></div>
             <div id="puzzle-tray" class="grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-4 gap-2 max-h-72 overflow-y-auto pr-1">
               <!-- Unlocked unplaced pieces -->
             </div>
@@ -860,7 +867,8 @@
       PUZZLES.forEach(p => {
         puzzleState[p.id] = {
           unlocked: [],
-          placed: []
+          placed: [],
+          trayOrder: []
         };
       });
       return {
@@ -911,6 +919,7 @@
 
     let selectedTrayPiece = null;
     let peekActive = false;
+    let showHints = false;
 
     // =========================================================================
     // 4. SOUND EFFECTS (Web Audio API)
@@ -999,6 +1008,9 @@
 
       const pick = remaining[Math.floor(Math.random() * remaining.length)];
       ps.unlocked.push(pick);
+      if (!Array.isArray(ps.trayOrder)) ps.trayOrder = [];
+      const insertAt = Math.floor(Math.random() * (ps.trayOrder.length + 1));
+      ps.trayOrder.splice(insertAt, 0, pick);
       saveState();
       return { puzzle: active, pieceIndex: pick };
     }
@@ -1400,7 +1412,9 @@
           slot.style.backgroundPosition = `${(col / 5) * 100}% ${(row / 3) * 100}%`;
         } else {
           slot.className = 'relative w-full h-full border border-slate-300/70 bg-slate-200/40 hover:bg-indigo-100/50 flex items-center justify-center transition-colors focus:outline-none';
-          slot.innerHTML = `<span class="text-[11px] sm:text-xs font-extrabold text-slate-400/90">${i + 1}</span>`;
+          slot.innerHTML = showHints
+            ? `<span class="text-[11px] sm:text-xs font-extrabold text-slate-500 bg-white/70 px-1.5 rounded">${i + 1}</span>`
+            : `<span class="w-2 h-2 rounded-full bg-slate-300/80"></span>`;
         }
 
         slot.addEventListener('click', () => handleBoardSlotClick(puzzle, i));
@@ -1421,14 +1435,21 @@
       const emptyMsg = document.getElementById('tray-empty-msg');
       trayEl.innerHTML = '';
 
-      const unplaced = ps.unlocked.filter(idx => !ps.placed.includes(idx)).sort((a, b) => a - b);
+      if (!Array.isArray(ps.trayOrder) || ps.trayOrder.length === 0) {
+        ps.trayOrder = shuffle([...ps.unlocked]);
+      }
+      const unplacedSet = new Set(ps.unlocked.filter(idx => !ps.placed.includes(idx)));
+      const unplaced = ps.trayOrder.filter(idx => unplacedSet.has(idx));
+      ps.unlocked.forEach(idx => {
+        if (unplacedSet.has(idx) && !unplaced.includes(idx)) unplaced.push(idx);
+      });
       document.getElementById('tray-count').textContent = `${unplaced.length} ready`;
 
       if (unplaced.length === 0) {
         emptyMsg.classList.remove('hidden');
         emptyMsg.textContent = ps.placed.length === TOTAL_PIECES
-          ? '🎉 Puzzle complete! Pick another puzzle or keep studying!'
-          : 'Answer quiz questions to unlock more pieces!';
+          ? '🎉 Puzzle complete! Click "Scramble & Play" to play again or pick another puzzle!'
+          : 'Click "Scramble & Play" to play all 24 pieces now, or answer quiz questions to unlock pieces!';
       } else {
         emptyMsg.classList.add('hidden');
         unplaced.forEach(idx => {
@@ -1445,7 +1466,9 @@
           pieceBtn.style.backgroundImage = `url("${puzzle.image}")`;
           pieceBtn.style.backgroundSize = '600% 400%';
           pieceBtn.style.backgroundPosition = `${(col / 5) * 100}% ${(row / 3) * 100}%`;
-          pieceBtn.innerHTML = `<span class="absolute bottom-0.5 right-0.5 bg-slate-900/75 text-white text-[10px] font-extrabold px-1.5 rounded">${idx + 1}</span>`;
+          if (showHints) {
+            pieceBtn.innerHTML = `<span class="absolute bottom-0.5 right-0.5 bg-slate-900/75 text-white text-[10px] font-extrabold px-1.5 rounded">${idx + 1}</span>`;
+          }
 
           pieceBtn.addEventListener('click', () => {
             selectedTrayPiece = isSelected ? null : idx;
@@ -1461,6 +1484,16 @@
       }
     }
 
+    function showPuzzleFeedback(msg, isGood) {
+      const el = document.getElementById('puzzle-feedback');
+      if (!el) return;
+      el.textContent = msg;
+      el.className = isGood
+        ? 'text-xs font-bold px-3 py-1.5 rounded-xl mb-2.5 text-center bg-emerald-100 text-emerald-800 border border-emerald-200'
+        : 'text-xs font-bold px-3 py-1.5 rounded-xl mb-2.5 text-center bg-rose-100 text-rose-800 border border-rose-200';
+      el.classList.remove('hidden');
+    }
+
     function handleBoardSlotClick(puzzle, slotIndex) {
       const ps = state.puzzles[puzzle.id];
       if (ps.placed.includes(slotIndex)) return;
@@ -1471,8 +1504,10 @@
           selectedTrayPiece = null;
           saveState();
           playSnapSound();
+          showPuzzleFeedback('✨ Great fit! Piece snapped into place!', true);
           if (ps.placed.length === TOTAL_PIECES) {
             playFanfare();
+            showPuzzleFeedback('🎉 Puzzle Complete! Amazing job!', true);
             if (typeof confetti === 'function') {
               confetti({ particleCount: 90, spread: 80, origin: { y: 0.6 } });
             }
@@ -1481,6 +1516,7 @@
           updateHeaderStats();
         } else {
           playWrongSound();
+          showPuzzleFeedback('Not quite that spot — look closely at the picture and try another square!', false);
         }
         return;
       }
@@ -1489,8 +1525,10 @@
         ps.placed.push(slotIndex);
         saveState();
         playSnapSound();
+        showPuzzleFeedback('✨ Piece placed!', true);
         if (ps.placed.length === TOTAL_PIECES) {
           playFanfare();
+          showPuzzleFeedback('🎉 Puzzle Complete! Amazing job!', true);
           if (typeof confetti === 'function') {
             confetti({ particleCount: 90, spread: 80, origin: { y: 0.6 } });
           }
@@ -1530,6 +1568,27 @@
     document.getElementById('btn-set-active-puzzle').addEventListener('click', () => {
       state.activePuzzleId = state.viewingPuzzleId;
       saveState();
+      renderPuzzleView();
+    });
+
+    document.getElementById('btn-scramble-puzzle').addEventListener('click', () => {
+      const ps = state.puzzles[state.viewingPuzzleId];
+      if (ps.unlocked.length < TOTAL_PIECES) {
+        ps.unlocked = Array.from({ length: TOTAL_PIECES }, (_, i) => i);
+      }
+      ps.placed = [];
+      ps.trayOrder = shuffle(Array.from({ length: TOTAL_PIECES }, (_, i) => i));
+      selectedTrayPiece = null;
+      saveState();
+      playSnapSound();
+      showPuzzleFeedback('🔀 All 24 pieces scrambled! Put them back in place!', true);
+      renderPuzzleView();
+      updateHeaderStats();
+    });
+
+    document.getElementById('btn-toggle-numbers').addEventListener('click', () => {
+      showHints = !showHints;
+      document.getElementById('btn-toggle-numbers').textContent = showHints ? '🙈 Hide Hints' : '🔢 Show Hints';
       renderPuzzleView();
     });
 
